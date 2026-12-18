@@ -5,9 +5,11 @@ from typing import Literal
 
 from env.trips import env as trips_env
 from pydantic import BaseModel, Field, ValidationError
+from sqlmodel.ext.asyncio.session import AsyncSession
 from utils.mistral import mistral_client
 
 from api.services.geo import geocode_all
+from db.accessors import generation_cache
 
 
 class GenerationError(RuntimeError):
@@ -107,4 +109,34 @@ async def generate_placed_items(location: str, count: int | None = None) -> tupl
         for item in generated
         if (point := points.get(item.name)) is not None
     ]
+    return placed, unmatched
+
+
+def location_cache_key(location: str, count: int | None = None) -> str:
+    """The cache key for a location request: whitespace-collapsed, case-folded, plus the size."""
+    normalized = " ".join(location.split()).casefold()
+    size = count if count is not None else trips_env.trips_list_size
+    return f"{normalized}:{size}"
+
+
+def parse_cached_items(items_json: str) -> list[PlacedItem]:
+    return [PlacedItem.model_validate(raw) for raw in json.loads(items_json)]
+
+
+async def placed_items_for(
+    db: AsyncSession, location: str, count: int | None = None
+) -> tuple[list[PlacedItem], list[str]]:
+    """Placed items for a location, cache-first.
+
+    A hit reuses the generated, geocoded list for the same location and size: no model call and no
+    geocoding. A miss generates, geocodes, and stores the result — only when it is non-empty, so a
+    failed attempt is retried on the next request.
+    """
+    key = location_cache_key(location, count)
+    cached = await generation_cache.get_by_key(db, key)
+    if cached is not None:
+        return parse_cached_items(cached.items_json), []
+    placed, unmatched = await generate_placed_items(location, count)
+    if placed:
+        await generation_cache.put(db, key, json.dumps([item.model_dump() for item in placed]))
     return placed, unmatched

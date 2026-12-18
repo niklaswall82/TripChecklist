@@ -1,7 +1,10 @@
 """The trip checklist's pure logic: distance, verification, generated-list validation."""
 
+import json
+
 import pytest
 
+import api.services.generation as generation
 from api.services.generation import GenerationError, validated_items
 from api.services.geo import haversine_m, position_passes
 
@@ -83,3 +86,22 @@ class TestValidatedItems:
         raw = '{"items": ["Belém Tower", {"name": "Mosteiro dos Jerónimos", "tag": "popular"}]}'
         items = validated_items(raw)
         assert [item.name for item in items] == ["Mosteiro dos Jerónimos"]
+
+
+class TestLocationCacheKey:
+    def test_normalizes_case_and_whitespace(self) -> None:
+        assert generation.location_cache_key("  Lisbon   Portugal ") == generation.location_cache_key("lisbon portugal")
+
+    def test_includes_the_requested_size(self) -> None:
+        assert generation.location_cache_key("Lisbon", 5) != generation.location_cache_key("Lisbon", 15)
+
+
+class TestParseCachedItems:
+    def test_round_trip(self) -> None:
+        placed = [
+            generation.PlacedItem(
+                name="Belém Tower", description="A fortress.", tag="popular", latitude=38.69, longitude=-9.21
+            )
+        ]
+        parsed = generation.parse_cached_items(json.dumps([item.model_dump() for item in placed]))
+        assert parsed == placed

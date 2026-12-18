@@ -8,7 +8,7 @@ from db.models.trips import Trip
 
 from api.routers.api.v1.trips._shared import db_session, trip_summary
 from api.routers.api.v1.trips.schemas import TripCreate, TripCreateResult, TripSummary
-from api.services.generation import GenerationError, generate_placed_items
+from api.services.generation import GenerationError, placed_items_for
 
 router = APIRouter()
 
@@ -30,7 +30,7 @@ async def create_trip(body: TripCreate) -> TripCreateResult:
     async with db_session() as db:
         trip = await trips_accessor.create_trip(db, trip)
         try:
-            placed, unmatched = await generate_placed_items(body.location)
+            placed, unmatched = await placed_items_for(db, body.location)
         except GenerationError as error:
             await trips_accessor.delete_trip(db, trip)
             raise HTTPException(status_code=502, detail={"message": str(error)}) from error
