@@ -3,13 +3,12 @@
 import uuid
 
 from db.accessors import trip_items
-from db.accessors import trips as trips_accessor
 from db.models.trip_items import TripItem
 from fastapi import APIRouter, HTTPException
 
 from api.routers.api.v1.trips._shared import db_session, trip_or_404
 from api.routers.api.v1.trips.schemas import ItemCreate, ItemOut, MoreItemsRequest
-from api.services.generation import GenerationError, generate_placed_items
+from api.services.generation import GenerationError, placed_items_for
 from api.services.geo import geocode
 
 router = APIRouter()
@@ -55,7 +54,7 @@ async def generate_more_items(trip_id: uuid.UUID, body: MoreItemsRequest) -> dic
     async with db_session() as db:
         trip = await trip_or_404(db, trip_id)
         try:
-            placed, unmatched = await generate_placed_items(trip.location, body.count)
+            placed, unmatched = await placed_items_for(db, trip.location, body.count)
         except GenerationError as error:
             raise HTTPException(status_code=502, detail={"message": str(error)}) from error
         for item in placed:
